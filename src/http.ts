@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import {
   bearerAuthChallengeResponse,
   createMcpHandler,
@@ -116,18 +117,13 @@ export async function startHttp(
       resolve();
     });
   });
-  logger.info(
-    {
-      host: config.host,
-      port: config.port,
-      path: config.path,
-      authentication: tokenVerifier ? "bearer" : "none",
-    },
-    "MCP HTTP server listening",
-  );
-  if (!tokenVerifier && !loopbackHosts.has(config.host)) {
+  // Log the socket's own address: it shows the port actually bound, including for port 0.
+  const { address, port } = server.address() as AddressInfo;
+  logger.info({ address, port }, "MCP HTTP server listening");
+  if (tokenVerifier) {
+    logger.info("MCP endpoint requires Bearer authentication");
+  } else if (!loopbackHosts.has(config.host)) {
     logger.warn(
-      { host: config.host },
       "MCP endpoint accepts unauthenticated requests on a non-loopback address; set MCP_AUTH_TOKEN",
     );
   }
