@@ -2,6 +2,10 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Logger } from "pino";
 
+// Hints for clients deciding whether to ask the user before a call. Clients must not trust
+// them from servers they do not trust, so they never replace authorization in the handler.
+const readOnlyLocal = { readOnlyHint: true, openWorldHint: false } as const;
+
 export type ServerDependencies = {
   logger: Logger;
   now?: () => Date;
@@ -22,6 +26,7 @@ export function buildServer({ logger, now = () => new Date() }: ServerDependenci
         text: z.string().min(1).max(10_000),
         prefix: z.string().max(100).optional(),
       }),
+      annotations: readOnlyLocal,
     },
     ({ text, prefix }) => {
       logger.debug({ tool: "echo", length: text.length }, "tool called");
@@ -33,10 +38,23 @@ export function buildServer({ logger, now = () => new Date() }: ServerDependenci
     "server-time",
     {
       title: "Read server time",
-      description: "Return the server's current time as an ISO-8601 value.",
+      description: "Return the server's current time as ISO-8601 and as Unix milliseconds.",
       inputSchema: z.object({}),
+      outputSchema: z.object({
+        iso: z.iso.datetime().describe("Current time in ISO-8601, UTC"),
+        epochMs: z.number().int().describe("Milliseconds since the Unix epoch"),
+      }),
+      annotations: readOnlyLocal,
     },
-    () => ({ content: [{ type: "text", text: now().toISOString() }] }),
+    () => {
+      const current = now();
+      const structuredContent = { iso: current.toISOString(), epochMs: current.getTime() };
+      // Clients read `structuredContent`; the JSON text keeps older clients working.
+      return {
+        structuredContent,
+        content: [{ type: "text", text: JSON.stringify(structuredContent) }],
+      };
+    },
   );
 
   server.registerResource(

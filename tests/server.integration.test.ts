@@ -23,9 +23,22 @@ describe("MCP capabilities", () => {
     await server.close();
   });
 
-  it("lists the template's tools", async () => {
+  it("lists the template's tools with behavior hints", async () => {
     const result = await client.listTools();
     expect(result.tools.map((tool) => tool.name)).toEqual(["echo", "server-time"]);
+    for (const tool of result.tools) {
+      expect(tool.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: false });
+    }
+  });
+
+  it("publishes an output schema for structured results", async () => {
+    const { tools } = await client.listTools();
+    const serverTime = tools.find((tool) => tool.name === "server-time");
+    expect(serverTime?.outputSchema).toMatchObject({
+      type: "object",
+      properties: { iso: { type: "string" }, epochMs: { type: "integer" } },
+      required: ["iso", "epochMs"],
+    });
   });
 
   it("validates and calls the echo tool", async () => {
@@ -36,9 +49,11 @@ describe("MCP capabilities", () => {
     expect(result.content).toContainEqual({ type: "text", text: "Result: hello" });
   });
 
-  it("returns deterministic server time", async () => {
+  it("returns server time as structured content and JSON text", async () => {
     const result = await client.callTool({ name: "server-time", arguments: {} });
-    expect(result.content).toContainEqual({ type: "text", text: now.toISOString() });
+    const expected = { iso: now.toISOString(), epochMs: now.getTime() };
+    expect(result.structuredContent).toEqual(expected);
+    expect(result.content).toContainEqual({ type: "text", text: JSON.stringify(expected) });
   });
 
   it("reads static and templated resources", async () => {
