@@ -12,6 +12,7 @@ describe("loadConfig", () => {
       httpJsonResponse: false,
       allowedHosts: ["localhost", "127.0.0.1", "[::1]"],
       allowedOrigins: ["localhost", "127.0.0.1", "[::1]"],
+      authToken: undefined,
     });
   });
 
@@ -25,6 +26,18 @@ describe("loadConfig", () => {
     expect(
       loadConfig({ MCP_TRANSPORT: "http", MCP_PORT: "4400", MCP_HTTP_JSON_RESPONSE: "true" }),
     ).toMatchObject({ transport: "http", port: 4400, httpJsonResponse: true });
+  });
+
+  it("reads an auth token and treats an empty one as unset", () => {
+    const token = "a".repeat(64);
+    expect(loadConfig({ MCP_AUTH_TOKEN: token })).toMatchObject({ authToken: token });
+    expect(loadConfig({ MCP_AUTH_TOKEN: "" })).toMatchObject({ authToken: undefined });
+  });
+
+  it("rejects short auth tokens without echoing them", () => {
+    const load = () => loadConfig({ MCP_AUTH_TOKEN: "hunter2-short" });
+    expect(load).toThrow("at least 32 characters");
+    expect(load).not.toThrow("hunter2-short");
   });
 
   it("rejects invalid ports", () => {

@@ -1,17 +1,37 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import {
+  bearerAuthChallengeResponse,
   createMcpHandler,
   validateHostHeader,
   validateOriginHeader,
+  verifyBearerToken,
+  type OAuthTokenVerifier,
 } from "@modelcontextprotocol/server";
 import { toNodeHandler, type NodeIncomingMessageLike } from "@modelcontextprotocol/node";
 import type { Logger } from "pino";
+import { staticTokenVerifier } from "./auth.js";
 import type { AppConfig } from "./config.js";
 import { buildServer } from "./server.js";
 
 export type HttpRuntime = { server: Server; close: () => Promise<void> };
 
-export async function startHttp(config: AppConfig, logger: Logger): Promise<HttpRuntime> {
+export type HttpOptions = {
+  /**
+   * Verifies Bearer tokens on the MCP endpoint. Defaults to a shared-secret check when
+   * `MCP_AUTH_TOKEN` is set; pass your own to validate OAuth access tokens instead.
+   */
+  tokenVerifier?: OAuthTokenVerifier;
+};
+
+const loopbackHosts = new Set(["127.0.0.1", "::1", "localhost"]);
+
+export async function startHttp(
+  config: AppConfig,
+  logger: Logger,
+  options: HttpOptions = {},
+): Promise<HttpRuntime> {
+  const tokenVerifier =
+    options.tokenVerifier ?? (config.authToken ? staticTokenVerifier(config.authToken) : undefined);
   const mcpHandler = createMcpHandler(() => buildServer({ logger }), {
     responseMode: config.httpJsonResponse ? "json" : "sse",
   });
@@ -72,7 +92,22 @@ export async function startHttp(config: AppConfig, logger: Logger): Promise<Http
       );
       return;
     }
-    await nodeHandler(request as unknown as NodeIncomingMessageLike, response);
+    const nodeRequest = request as unknown as NodeIncomingMessageLike;
+    if (tokenVerifier) {
+      try {
+        // The SDK forwards `auth` to the server factory and to handlers as `ctx.http.authInfo`.
+        nodeRequest.auth = await verifyBearerToken(request.headers.authorization, {
+          verifier: tokenVerifier,
+        });
+      } catch (error) {
+        const challenge = bearerAuthChallengeResponse(error);
+        if (challenge.status >= 500) logger.error({ error }, "token verification failed");
+        response.writeHead(challenge.status, Object.fromEntries(challenge.headers));
+        response.end(await challenge.text());
+        return;
+      }
+    }
+    await nodeHandler(nodeRequest, response);
   }
 
   await new Promise<void>((resolve, reject) => {
@@ -82,9 +117,20 @@ export async function startHttp(config: AppConfig, logger: Logger): Promise<Http
     });
   });
   logger.info(
-    { host: config.host, port: config.port, path: config.path },
+    {
+      host: config.host,
+      port: config.port,
+      path: config.path,
+      authentication: tokenVerifier ? "bearer" : "none",
+    },
     "MCP HTTP server listening",
   );
+  if (!tokenVerifier && !loopbackHosts.has(config.host)) {
+    logger.warn(
+      { host: config.host },
+      "MCP endpoint accepts unauthenticated requests on a non-loopback address; set MCP_AUTH_TOKEN",
+    );
+  }
 
   return {
     server,

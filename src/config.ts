@@ -8,6 +8,13 @@ const hostnameList = z.string().transform((value) =>
     .filter(Boolean),
 );
 const localhostNames = ["localhost", "127.0.0.1", "[::1]"];
+const optionalSecret = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z
+    .string()
+    .min(32, "must be at least 32 characters; generate one with `openssl rand -hex 32`")
+    .optional(),
+);
 
 const environmentSchema = z.object({
   MCP_TRANSPORT: z.enum(["stdio", "http"]).default("stdio"),
@@ -20,6 +27,7 @@ const environmentSchema = z.object({
   MCP_HTTP_JSON_RESPONSE: booleanFromString.default(false),
   MCP_ALLOWED_HOSTS: hostnameList.default(() => [...localhostNames]),
   MCP_ALLOWED_ORIGINS: hostnameList.default(() => [...localhostNames]),
+  MCP_AUTH_TOKEN: optionalSecret,
 });
 
 export type AppConfig = {
@@ -31,6 +39,7 @@ export type AppConfig = {
   httpJsonResponse: boolean;
   allowedHosts: string[];
   allowedOrigins: string[];
+  authToken: string | undefined;
 };
 
 export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -48,5 +57,6 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     httpJsonResponse: parsed.data.MCP_HTTP_JSON_RESPONSE,
     allowedHosts: parsed.data.MCP_ALLOWED_HOSTS,
     allowedOrigins: parsed.data.MCP_ALLOWED_ORIGINS,
+    authToken: parsed.data.MCP_AUTH_TOKEN,
   };
 }

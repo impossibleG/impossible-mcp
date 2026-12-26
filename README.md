@@ -14,6 +14,7 @@ A TypeScript foundation for building Model Context Protocol servers that run loc
 
 - MCP tools, resources, prompts, and parameterized resources
 - stdio and Streamable HTTP transports from one server factory
+- optional Bearer authentication for HTTP, with a seam for your own OAuth token verifier
 - health and readiness routes for HTTP deployments
 - validated environment configuration and structured logs
 - graceful process shutdown
